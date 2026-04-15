@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fortify Health | Impact Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <style>
+        body { font-family: system-ui, -apple-system, sans-serif; }
+        .state-card { transition: all 0.2s; }
+        .state-card:hover { transform: scale(1.03); box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1); }
+    </style>
+</head>
+<body class="bg-slate-950 text-white min-h-screen">
+
+    <!-- Header (same as before) -->
+    <header class="bg-slate-900 border-b border-white/20">
+        <div class="max-w-screen-2xl mx-auto px-8 py-5 flex items-center justify-between">
+            <div class="flex items-center gap-4">
+                <div class="w-12 h-12 bg-emerald-600 rounded-2xl flex items-center justify-center text-4xl">🌾</div>
+                <div>
+                    <h1 class="text-3xl font-semibold tracking-tight">Fortify Health</h1>
+                    <p class="text-emerald-300 text-sm">Wheat Flour Fortification Impact Dashboard</p>
+                </div>
+            </div>
+            <div class="text-sm text-slate-400">Last updated: April 15, 2026 • India</div>
+        </div>
+    </header>
+
+    <!-- National Summary -->
+    <div class="bg-white/5 border-b border-white/10 py-4">
+        <div class="max-w-screen-2xl mx-auto px-8 flex gap-12 text-sm">
+            <div><span class="text-slate-400">National Avg. Compliance:</span> <span class="font-semibold text-emerald-400">81%</span></div>
+            <div><span class="text-slate-400">Total Active Mills:</span> <span class="font-semibold">1,478</span></div>
+            <div><span class="text-slate-400">Avg. Anaemia Prevalence (2025 est.):</span> <span class="font-semibold text-amber-400">52%</span></div>
+        </div>
+    </div>
+
+    <div class="flex max-w-screen-2xl mx-auto px-8 py-8 gap-8">
+
+        <!-- Left: Clickable States -->
+        <div class="flex-1">
+            <h2 class="text-xl font-medium mb-6 flex items-center gap-2">
+                <span>Key Wheat-Consuming States • Fortification Programme</span>
+                <span class="text-xs bg-emerald-900 text-emerald-300 px-3 py-1 rounded-full">Click any state</span>
+            </h2>
+            
+            <div class="grid grid-cols-2 md:grid-cols-3 gap-4" id="states-grid">
+                <!-- Populated by JS -->
+            </div>
+        </div>
+
+        <!-- Right: Detail Panel -->
+        <div id="detail-panel" class="hidden w-96 bg-white text-slate-900 rounded-3xl shadow-2xl p-8 sticky top-8 self-start">
+            <button onclick="hidePanel()" class="float-right text-3xl text-slate-400 hover:text-slate-600 leading-none">×</button>
+            
+            <h2 id="state-name" class="text-3xl font-semibold mb-1"></h2>
+            <p id="state-compliance" class="text-2xl text-emerald-600 mb-8"></p>
+            
+            <div class="grid grid-cols-2 gap-6 mb-10">
+                <div class="bg-slate-100 rounded-2xl p-5">
+                    <p class="text-xs text-slate-500">MILLS ONBOARDED</p>
+                    <p id="mills-onboarded" class="text-4xl font-semibold"></p>
+                </div>
+                <div class="bg-slate-100 rounded-2xl p-5">
+                    <p class="text-xs text-slate-500">MILLS ACTIVE</p>
+                    <p id="mills-active" class="text-4xl font-semibold"></p>
+                </div>
+            </div>
+            
+            <p class="text-xs text-slate-500 mb-3">Anaemia Prevalence Trend (Women 15-49, 2021–2025 est.)</p>
+            <canvas id="anaemia-chart" height="200"></canvas>
+            <p class="text-[10px] text-slate-400 mt-3">Note: Trends reflect mixed progress; anaemia remains a complex challenge.</p>
+        </div>
+    </div>
+
+    <script>
+        tailwind.config = { content: ["**/*.html"] };
+
+        // Updated nuanced fictional data (realistic + honest)
+        const stateData = {
+            "Uttar Pradesh": { compliance: 78, onboarded: 245, active: 220, trend: [58, 57, 55, 54, 52] },   // slow decline
+            "Madhya Pradesh": { compliance: 88, onboarded: 167, active: 158, trend: [62, 60, 59, 57, 55] },   // moderate decline
+            "Maharashtra": { compliance: 91, onboarded: 120, active: 115, trend: [51, 50, 49, 48, 47] },      // steady modest decline
+            "Rajasthan": { compliance: 85, onboarded: 132, active: 125, trend: [55, 56, 55, 54, 53] },        // stagnation then slight drop
+            "Bihar": { compliance: 72, onboarded: 98, active: 85, trend: [64, 63, 62, 63, 61] },             // high & mostly stagnant
+            "Gujarat": { compliance: 84, onboarded: 95, active: 92, trend: [60, 59, 61, 60, 59] },           // fluctuation / slow
+            "Punjab": { compliance: 82, onboarded: 89, active: 86, trend: [48, 47, 46, 45, 44] }             // better baseline, continued decline
+        };
+
+        let currentChart = null;
+
+        function createStateCards() {
+            const grid = document.getElementById('states-grid');
+            grid.innerHTML = '';
+            
+            Object.keys(stateData).forEach(state => {
+                const data = stateData[state];
+                const color = data.compliance >= 85 ? 'bg-emerald-500' : data.compliance >= 78 ? 'bg-emerald-400' : 'bg-amber-500';
+                
+                const card = document.createElement('div');
+                card.className = `state-card bg-slate-900 border border-white/10 rounded-3xl p-6 cursor-pointer`;
+                card.innerHTML = `
+                    <div class="flex justify-between items-start">
+                        <div>
+                            <h3 class="font-semibold text-lg">${state}</h3>
+                            <p class="text-emerald-400 text-2xl font-medium mt-1">${data.compliance}%</p>
+                        </div>
+                        <div class="${color} w-6 h-6 rounded-full flex-shrink-0"></div>
+                    </div>
+                    <div class="mt-6 text-xs text-slate-400">
+                        ${data.onboarded} mills onboarded • ${data.active} active
+                    </div>
+                `;
+                card.onclick = () => showStatePanel(state);
+                grid.appendChild(card);
+            });
+        }
+
+        function showStatePanel(state) {
+            const data = stateData[state];
+            document.getElementById('state-name').textContent = state;
+            document.getElementById('state-compliance').innerHTML = `Compliance Rate: <span class="font-bold">${data.compliance}%</span>`;
+            document.getElementById('mills-onboarded').textContent = data.onboarded;
+            document.getElementById('mills-active').textContent = data.active;
+
+            const panel = document.getElementById('detail-panel');
+            panel.classList.remove('hidden');
+
+            if (currentChart) currentChart.destroy();
+
+            const ctx = document.getElementById('anaemia-chart');
+            currentChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: ["2021","2022","2023","2024","2025"],
+                    datasets: [{
+                        label: 'Anaemia Prevalence (%)',
+                        data: data.trend,
+                        borderColor: '#10b981',
+                        tension: 0.4,
+                        borderWidth: 4,
+                        pointRadius: 5
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    plugins: { legend: { display: false } },
+                    scales: { y: { min: 40, max: 70 } }
+                }
+            });
+        }
+
+        function hidePanel() {
+            document.getElementById('detail-panel').classList.add('hidden');
+            if (currentChart) currentChart.destroy();
+        }
+
+        window.onload = () => {
+            createStateCards();
+        };
+    </script>
+</body>
+</html>
